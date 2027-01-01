@@ -65,6 +65,55 @@ class FitCheckState(rx.State):
     def resume_char_count(self) -> int:
         return len(self.resume_text)
 
+    # --- UI helpers for the redesigned interface (additive) ---
+    @rx.var
+    def can_submit(self) -> bool:
+        return self.can_analyze and not self.is_loading
+
+    @rx.var
+    def fit_label(self) -> str:
+        if self.fit_score >= 7:
+            return "Strong fit"
+        elif self.fit_score >= 4:
+            return "Moderate fit"
+        return "Weak fit"
+
+    @rx.var
+    def score_dasharray(self) -> str:
+        circumference = 326.7256359733385
+        filled = circumference * min(10, max(0, self.fit_score)) / 10
+        return f"{filled:.3f} {circumference - filled:.3f}"
+
+    @rx.var
+    def job_char_label(self) -> str:
+        return f"{self.job_char_count:,} / {MAX_INPUT_CHARS:,} characters"
+
+    @rx.var
+    def resume_char_label(self) -> str:
+        return f"{self.resume_char_count:,} / {MAX_INPUT_CHARS:,} characters"
+
+    def clear_job_description(self):
+        self.job_description = ""
+        return [
+            rx.call_script('document.getElementById("job-description").value = "";'),
+            rx.set_focus("job-description"),
+        ]
+
+    def clear_resume_text(self):
+        self.resume_text = ""
+        return [
+            rx.call_script('document.getElementById("resume-text").value = "";'),
+            rx.set_focus("resume-text"),
+        ]
+
+    def dismiss_error(self):
+        self.error_message = ""
+
+    def handle_key_down(self, key: str, key_info: dict[str, bool]):
+        if key == "Enter" and (key_info.get("ctrl_key") or key_info.get("meta_key")) and self.can_submit:
+            return FitCheckState.analyze_fit
+    # --- end UI helpers ---
+
     async def analyze_fit(self):
         self.error_message = ""
         self.show_results = False
@@ -160,6 +209,11 @@ class FitCheckState(rx.State):
             print(f"[FitCheck] Unexpected error: {type(e).__name__}: {e}", file=sys.stderr)
 
         self.is_loading = False
+        # UI: on narrow screens, scroll to the results after a successful analysis
+        if self.show_results:
+            yield rx.call_script(
+                "if (window.innerWidth < 1024) { document.getElementById('results-panel')?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'}); }"
+            )
 
     def reset_analysis(self):
         self.job_description = ""
@@ -171,3 +225,10 @@ class FitCheckState(rx.State):
         self.gaps = []
         self.recommendation = ""
         self.error_message = ""
+        # UI: the text areas are uncontrolled, so clear them in the browser too
+        return [
+            rx.call_script('document.getElementById("job-description").value = "";'),
+            rx.call_script('document.getElementById("resume-text").value = "";'),
+            rx.set_focus("job-description"),
+        ]
+        
